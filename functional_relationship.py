@@ -13,6 +13,12 @@ import matplotlib.pyplot as plt
 cas = pd.read_csv('data/processed/pre_CAS.csv', index_col=0)
 fas = pd.read_csv('data/processed/pre_FAS.csv', index_col=0)
 
+# Validate column names match
+cas_cols = set(cas.columns) - {'time'}
+fas_cols = set(fas.columns) - {'time'}
+assert cas_cols == fas_cols, "CAS and FAS must have matching column names"
+print(f"Validated: {len(cas_cols)} matched sample pairs (CAS[i] -> FAS[i])")
+
 # Define function types
 def linear(x, a, b):
     return a * x + b
@@ -75,11 +81,13 @@ df_results = pd.DataFrame(results)
 best_idx = df_results['r2'].idxmax()
 best = df_results.loc[best_idx]
 
-print("Functional Relationship Analysis: pre_CAS -> pre_FAS")
+print("\nFunctional Relationship Analysis: pre_CAS -> pre_FAS")
 print("=" * 60)
-print(f"Best function: {best['function']}")
+print(f"Using 30 matched sample pairs: CAS[i] -> FAS[i]")
+print(f"Total data points: {len(sample_cols)} pairs × ~400 time points = {len(sample_cols) * 400} points")
+print(f"\nBest function: {best['function']}")
 print(f"Optimal delay: {best['delay']} time steps")
-print(f"R² score: {best['r2']:.4f}")
+print(f"Pooled R² score: {best['r2']:.4f}")
 print(f"\nFunction parameters: {best['params']}")
 
 # Show R² for each delay at best function type
@@ -107,6 +115,36 @@ for col in sample_cols:
 
 x_pooled = np.array(x_pooled)
 y_pooled = np.array(y_pooled)
+
+# Calculate per-sample-pair R²
+print(f"\nPer-Sample-Pair Analysis (using best model: {best['function']}, delay={delay}):")
+print("=" * 60)
+per_pair_r2 = []
+for col in sample_cols:
+    cas_data = cas[col].values
+    fas_data = fas[col].values
+
+    if delay == 0:
+        x_pair = cas_data
+        y_pair = fas_data
+    else:
+        x_pair = cas_data[:-delay]
+        y_pair = fas_data[delay:]
+
+    y_pred_pair = func(x_pair, *params)
+    r2_pair = r2_score(y_pair, y_pred_pair)
+    per_pair_r2.append({'sample': col, 'r2': r2_pair})
+
+per_pair_df = pd.DataFrame(per_pair_r2)
+print(f"Mean R² across 30 pairs: {per_pair_df['r2'].mean():.4f} ± {per_pair_df['r2'].std():.4f}")
+print(f"Min R²: {per_pair_df['r2'].min():.4f}")
+print(f"Max R²: {per_pair_df['r2'].max():.4f}")
+print(f"Median R²: {per_pair_df['r2'].median():.4f}")
+
+print(f"\nBest fitting pairs:")
+print(per_pair_df.nlargest(5, 'r2')[['sample', 'r2']].to_string(index=False))
+print(f"\nWorst fitting pairs:")
+print(per_pair_df.nsmallest(5, 'r2')[['sample', 'r2']].to_string(index=False))
 
 # Create plots
 fig = plt.figure(figsize=(16, 10))

@@ -14,8 +14,13 @@ from sklearn.metrics import r2_score
 cas = pd.read_csv('data/processed/pre_CAS.csv', index_col=0)
 fas = pd.read_csv('data/processed/pre_FAS.csv', index_col=0)
 
-# Pool all samples
-sample_cols = [col for col in cas.columns if col != 'time']
+# Validate column names match
+cas_cols = set(cas.columns) - {'time'}
+fas_cols = set(fas.columns) - {'time'}
+assert cas_cols == fas_cols, "CAS and FAS must have matching column names"
+
+# Pool all samples (matched pairs only: CAS[i] -> FAS[i])
+sample_cols = sorted([col for col in cas.columns if col != 'time'], key=lambda x: int(x))
 x_all = []
 y_all = []
 
@@ -28,7 +33,8 @@ y_all = np.array(y_all).reshape(-1, 1)
 
 print("KAN Analysis: CAS -> FAS Relationship")
 print("=" * 60)
-print(f"Total samples: {len(x_all)}")
+print(f"Using {len(sample_cols)} matched sample pairs: CAS[i] -> FAS[i]")
+print(f"Total data points: {len(x_all)} ({len(sample_cols)} pairs × ~400 time points)")
 print(f"CAS range: [{x_all.min():.4f}, {x_all.max():.4f}]")
 print(f"FAS range: [{y_all.min():.4f}, {y_all.max():.4f}]")
 
@@ -75,10 +81,43 @@ y_pred_test = y_pred_test_norm * y_std + y_mean
 r2_train = r2_score(y_train, y_pred_train)
 r2_test = r2_score(y_test, y_pred_test)
 
-print(f"\nResults:")
+print(f"\nPooled Results:")
 print(f"Train R²: {r2_train:.4f}")
 print(f"Test R²: {r2_test:.4f}")
-print(f"Comparison: Polynomial fit had R² = 0.0865")
+print(f"Comparison: Polynomial fit had pooled R² = 0.0865")
+
+# Calculate per-sample-pair R²
+print(f"\nPer-Sample-Pair Analysis:")
+print("=" * 60)
+per_pair_r2 = []
+for col in sample_cols:
+    x_pair = cas[col].values.reshape(-1, 1)
+    y_pair = fas[col].values.reshape(-1, 1)
+
+    # Normalize
+    x_pair_norm = (x_pair - x_mean) / x_std
+    y_pair_norm = (y_pair - y_mean) / y_std
+
+    # Predict
+    with torch.no_grad():
+        y_pred_pair_norm = model(torch.from_numpy(x_pair_norm).float()).numpy()
+
+    # Denormalize
+    y_pred_pair = y_pred_pair_norm * y_std + y_mean
+
+    r2_pair = r2_score(y_pair, y_pred_pair)
+    per_pair_r2.append({'sample': col, 'r2': r2_pair})
+
+per_pair_df = pd.DataFrame(per_pair_r2)
+print(f"Mean R² across 30 pairs: {per_pair_df['r2'].mean():.4f} ± {per_pair_df['r2'].std():.4f}")
+print(f"Min R²: {per_pair_df['r2'].min():.4f}")
+print(f"Max R²: {per_pair_df['r2'].max():.4f}")
+print(f"Median R²: {per_pair_df['r2'].median():.4f}")
+
+print(f"\nBest fitting pairs:")
+print(per_pair_df.nlargest(5, 'r2')[['sample', 'r2']].to_string(index=False))
+print(f"\nWorst fitting pairs:")
+print(per_pair_df.nsmallest(5, 'r2')[['sample', 'r2']].to_string(index=False))
 
 # Try to extract symbolic formula
 print("\nAttempting symbolic extraction...")

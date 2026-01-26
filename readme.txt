@@ -5,7 +5,9 @@
 - True relatinoship may involve integration or differentials or state
 - Even KAN doesn't capture this relationship
    - KAN_analysis.png
-
+NOTE - THIS IS INCORRECT - traiing script paired every column pari
+- fixed pair-wise relatinoship
+- concluded that this relatinoship appears to drastically vary across pairs -> confounding variables and significance noise may exist
 
 Train NODE on pre/post CAS
 - model_comparison.png
